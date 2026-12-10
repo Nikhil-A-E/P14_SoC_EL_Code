@@ -4,7 +4,7 @@
 
 Repository: <https://github.com/Nikhil-A-E/P14_SoC_EL_Code>
 
-Course: System on Chip Design (EC374TFD), Experiential Learning. Team (Department of ECE, RV College of Engineering): Nikhil A E (1RV23EC089, team leader), Poornachandra B R (1RV23EC095), Manaswi (1RV23EC075).
+Course: System on Chip Design (EC374TFD), Experiential Learning. Team (Department of ECE, RV College of Engineering): Nikhil A E (1RV23EC089, team leader), Poornachandra B R (1RV23EC095), Manaswi (1RV23EC075). Guide: Dr. Sowmya K B, Assistant Professor, Department of ECE, RVCE.
 
 **SCRV** stands for *Self-Checking RISC-V*. It is a single-cycle RV32I-subset core with a small novel feature: an **on-chip self-check monitor**. The monitor folds every retired instruction into a 32-bit MISR signature and keeps a hardware instruction-coverage bitmap. Software, an FPGA test or a field test can then read one word to learn whether a program executed exactly as the golden model predicts, and how much of the ISA the program actually exercised.
 

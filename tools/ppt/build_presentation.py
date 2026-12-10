@@ -285,7 +285,12 @@ def build(base, out):
                 for extra in ps[1].runs[1:]:
                     extra._r.getparent().remove(extra._r)
         elif nm.endswith(";44;p1"):
-            set_text(sh, "Department of Electronics and Communication Engineering")
+            lines = ["Guide Name: Dr. Sowmya K B", "Designation: Assistant Professor",
+                     "Department of Electronics and Communication Engineering"]
+            for p, line in zip(sh.text_frame.paragraphs, lines):
+                p.runs[0].text = line
+                for extra in p.runs[1:]:
+                    extra._r.getparent().remove(extra._r)
 
     # ---- 2. outline
     s = nxt("Outline")
