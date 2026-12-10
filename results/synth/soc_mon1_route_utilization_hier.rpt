@@ -1,0 +1,34 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2025.2 (win64) Build 6299465 Fri Nov 14 19:35:11 GMT 2025
+| Date         : Thu Dec 10 11:01:13 2026
+| Host         : MYPC running 64-bit major release  (build 9200)
+| Command      : report_utilization -hierarchical -file C:/Users/nikhi/Documents/SOC/results/synth/soc_mon1_route_utilization_hier.rpt
+| Design       : scrv_soc
+| Device       : xc7a35tcpg236-1
+| Speed File   : -1
+| Design State : Routed
+---------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++-----------------+--------------+------------+------------+---------+------+-----+--------+--------+------------+
+|     Instance    |    Module    | Total LUTs | Logic LUTs | LUTRAMs | SRLs | FFs | RAMB36 | RAMB18 | DSP Blocks |
++-----------------+--------------+------------+------------+---------+------+-----+--------+--------+------------+
+| scrv_soc        |        (top) |       2597 |       1337 |    1260 |    0 | 273 |      0 |      0 |          0 |
+|   (scrv_soc)    |        (top) |       1224 |          8 |    1216 |    0 |  33 |      0 |      0 |          0 |
+|   u_core        |    scrv_core |       1373 |       1329 |      44 |    0 | 240 |      0 |      0 |          0 |
+|     (u_core)    |    scrv_core |         35 |         35 |       0 |    0 | 136 |      0 |      0 |          0 |
+|     g_mon.u_mon | scrv_monitor |        309 |        309 |       0 |    0 | 104 |      0 |      0 |          0 |
+|     u_rf        | scrv_regfile |       1004 |        960 |      44 |    0 |   0 |      0 |      0 |          0 |
++-----------------+--------------+------------+------------+---------+------+-----+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+

@@ -1,0 +1,543 @@
+\documentclass{ieeeaccess}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{array}
+\usepackage{url}
+
+\usepackage{bm}
+\makeatletter
+\AtBeginDocument{\DeclareMathVersion{bold}
+\SetSymbolFont{operators}{bold}{T1}{times}{b}{n}
+\SetSymbolFont{NewLetters}{bold}{T1}{times}{b}{it}
+\SetMathAlphabet{\mathrm}{bold}{T1}{times}{b}{n}
+\SetMathAlphabet{\mathit}{bold}{T1}{times}{b}{it}
+\SetMathAlphabet{\mathbf}{bold}{T1}{times}{b}{n}
+\SetMathAlphabet{\mathtt}{bold}{OT1}{pcr}{b}{n}
+\SetSymbolFont{symbols}{bold}{OMS}{cmsy}{b}{n}
+\renewcommand\boldmath{\@nomath\boldmath\mathversion{bold}}}
+\makeatother
+
+% ---------------------------------------------------------------------------
+% Anonymous build for the plagiarism check: compile with
+%   pdflatex "\def\anonbuild{1}\input{P14_SoC_EL_Paper}"
+% It drops author names, affiliations, biographies and the reference list.
+% ---------------------------------------------------------------------------
+\newif\ifanon
+\ifdefined\anonbuild \anontrue \else \anonfalse \fi
+\ifanon\AtBeginDocument{\renewcommand{\cite}[1]{\unskip}}\fi
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\raggedbottom
+
+\begin{document}
+\history{Experiential Learning project P14, submitted December 2026.}
+\doi{Not assigned (course submission).}
+
+\title{SCRV: RTL Design and Simulation of a Self-Checking RISC-V Instruction Subset Processor}
+
+\ifanon
+\author{\uppercase{Anonymous authors}}
+\address{Affiliation removed for review}
+\markboth
+{Anonymous: RTL Design and Simulation of a Self-Checking RISC-V Subset Processor}
+{Anonymous: RTL Design and Simulation of a Self-Checking RISC-V Subset Processor}
+\corresp{Corresponding author removed for review.}
+\else
+\author{\uppercase{Nikhil A E}\authorrefmark{1},
+\uppercase{Poornachandra B R}\authorrefmark{1}, AND
+\uppercase{Manaswi}\authorrefmark{1}}
+\address[1]{Department of Electronics and Communication Engineering, RV College of Engineering, Bengaluru 560059, India}
+\tfootnote{This work was carried out as Experiential Learning project P14 in the System-on-Chip course.}
+\markboth
+{Nikhil A E \headeretal: RTL Design and Simulation of a Self-Checking RISC-V Subset Processor}
+{Nikhil A E \headeretal: RTL Design and Simulation of a Self-Checking RISC-V Subset Processor}
+\corresp{Corresponding author: Nikhil A E (USN 1RV23EC089).}
+\fi
+
+\begin{abstract}
+This paper describes SCRV, a single-cycle processor for a 40-instruction subset of the RV32I base integer instruction set, written in SystemVerilog and verified in the Vivado simulator. The subset covers arithmetic, logical, shift, compare, load, store, branch and jump instructions, with FENCE executed as a no-operation and ECALL and EBREAK used to halt the core. Instruction memory, data memory and a 32-entry register file are integrated around a datapath built from one shared adder-subtractor and one shared shifter. On top of the brief, the core carries a small on-chip self-check monitor: a 32-bit multiple-input signature register that folds the program counter, encoding, result and store data of every retired instruction into one word, and a 40-bit bitmap that records which instructions have executed. Verification uses three layers: unit testbenches for the arithmetic logic unit, register file and decoder (3478 checks), self-checking assembly programs for every instruction class, and instruction-by-instruction comparison against an independent instruction-set simulator written in Python. All 30 programs pass and the hardware coverage bitmap reports all 40 instructions exercised. On an Artix-7 device the core uses 755 lookup tables and 35 flip-flops without the monitor and 999 lookup tables and 139 flip-flops with it; the placed and routed system reaches 53.9 MHz and 51.3 MHz respectively. In a campaign of 1024 injected stuck-at faults, the signature detected every architecturally visible fault, including 11 that the programs' own checks missed.
+\end{abstract}
+
+\begin{keywords}
+RISC-V, RV32I, single-cycle processor, RTL design, SystemVerilog, directed verification, instruction coverage, signature register, fault injection, FPGA synthesis.
+\end{keywords}
+
+\titlepgskip=-21pt
+
+\maketitle
+
+% ===========================================================================
+\section{Introduction}
+\label{sec:introduction}
+\PARstart{A}{} system-on-chip (SoC) needs at least one processor core to run control software, configure peripherals and move data between accelerators. For most of the history of commercial SoCs that core came from a licensed instruction set architecture (ISA), which meant licence fees and restrictions on changing the core. RISC-V is an open ISA maintained by RISC-V International \cite{riscv_isa}. Anyone may implement it without a licence, and its small base integer set (RV32I or RV64I) is separated from optional standard extensions such as integer multiply and divide (M), atomics (A), floating point (F, D) and compressed instructions (C). An SoC designer can therefore choose the smallest core that fits a task, for example a management controller next to a hardware accelerator, and keep using the standard GNU and LLVM toolchains.
+
+The same modularity makes RISC-V a good teaching ISA. A core that implements a useful subset of RV32I fits in a few hundred lines of hardware description language, yet runs real programs, so every stage of a front-end SoC design flow can be exercised on it: specification, RTL design, verification, memory integration, synthesis and timing analysis.
+
+Project P14 asks for exactly that: the RTL design and simulation of a simple processor for a RISC-V instruction subset (arithmetic, logical, load and store), verified with directed testbenches in Vivado or ModelSim, and judged on simulation pass rate, supported-instruction coverage and a synthesis area and timing estimate. This paper reports the resulting design, called SCRV (Self-Checking RISC-V). Its objectives were:
+\begin{enumerate}
+\item design a single-cycle core in SystemVerilog for a 40-instruction subset of RV32I that goes beyond the minimum brief by including the shift, compare, branch and jump instructions needed to run complete programs;
+\item integrate the core with instruction memory, data memory and a register file into a small SoC with a fixed memory map;
+\item verify each instruction class with directed testbenches and self-checking RISC-V assembly programs, and report the pass rate;
+\item measure supported-instruction coverage, aiming at all 40 instructions;
+\item estimate area and maximum clock frequency on a Xilinx Artix-7 FPGA with Vivado; and
+\item add a low-cost on-chip self-check monitor, then measure its area and timing cost and its ability to detect injected faults.
+\end{enumerate}
+
+The contributions of the paper are a complete, reproducible RTL design and verification environment for the subset (all scripts, programs and reports are in the project repository), and the self-check monitor, which places a retirement signature and an instruction-coverage counter inside a small core rather than in the testbench. Section~\ref{sec:survey} surveys simple RISC-V cores and related verification work. Section~\ref{sec:arch} describes the instruction subset, datapath and control. Section~\ref{sec:units} covers the core datapath units and the monitor, and Section~\ref{sec:integ} the memory and register-file integration. Section~\ref{sec:verif} gives the verification method and test programs, Section~\ref{sec:results} the results, and Section~\ref{sec:tools} the tools used.
+
+% ===========================================================================
+\section{Survey of simple RISC-V cores and related work}
+\label{sec:survey}
+
+\subsection{Open-source RISC-V cores}
+Table~\ref{tab:cores} summarises several small open-source RV32 cores, using the figures their authors publish. They show the main design choice for a small core: trading cycles per instruction (CPI) against area and clock frequency.
+
+PicoRV32 \cite{picorv32} implements RV32IMC and can be configured down to RV32E or RV32I. It is a multi-cycle design optimised for size and clock frequency rather than performance: its README gives an average CPI of about 4, a size of 750 to 2000 LUTs and a clock of 250 to 450 MHz on Xilinx 7-series devices. SERV \cite{serv} goes further and processes operands one bit at a time; in its minimal form it needs 125 LUTs and 164 flip-flops on Artix-7, at the cost of many cycles per instruction. DarkRISCV \cite{darkriscv} implements RV32I and RV32E with a two- or three-stage pipeline that has no interlocks or forwarding, and its author reports 850 to 1500 LUTs for the core. VexRiscv \cite{vexriscv}, written in SpinalHDL, is a configurable pipeline of two to five or more stages; its smallest RV32I configuration is listed at 504 LUTs and 505 flip-flops at 243 MHz on Artix-7. Ibex \cite{ibex}, maintained by lowRISC and originally developed as Zero-riscy in the PULP platform, supports RV32I or RV32E with the M, C and B extensions and is characterised in ASIC gate equivalents (16.85 to 32.48 kGE depending on configuration) rather than FPGA LUTs. BRISC-V \cite{brisc_v} is a parameterised Verilog platform for design-space exploration, ranging from a single-cycle core to multi-core systems with caches and a network-on-chip.
+
+The textbook single-cycle datapath of Patterson and Hennessy \cite{patterson} is the usual starting point for course cores. It executes every instruction in one clock (CPI = 1), which keeps control simple and makes waveforms easy to read, but places the whole instruction path in one cycle and so limits the clock frequency. SCRV follows this organisation because the P14 brief values a clean, verifiable subset over throughput.
+
+\begin{table*}[!t]
+\caption{Simple open-source RISC-V cores compared with SCRV (figures as published by each project; FPGA numbers are for Xilinx 7-series)}
+\label{tab:cores}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|L{60pt}|L{88pt}|L{96pt}|L{134pt}|L{84pt}|}
+\hline
+\textbf{Core} & \textbf{ISA} & \textbf{Microarchitecture} & \textbf{Published size / speed} & \textbf{Built-in self-check} \\
+\hline
+PicoRV32 \cite{picorv32} & RV32E/I/IM/IMC & multi-cycle, average CPI about 4 & 750--2000 LUTs, 250--450 MHz & none \\
+SERV \cite{serv} & RV32I (+M, C, Zicsr) & bit-serial & 125 LUTs, 164 FFs (Artix-7, minimal) & none \\
+DarkRISCV \cite{darkriscv} & RV32I, RV32E & 2- or 3-stage pipeline, no interlocks & 850--1500 LUTs (core) & none \\
+VexRiscv \cite{vexriscv} & RV32I[M][A][F[D]][C] & 2 to 5+ stage pipeline & 504 LUTs, 505 FFs, 243 MHz (smallest, Artix-7) & none \\
+Ibex \cite{ibex} & RV32I/E + M, C, B & small in-order pipeline & 16.85--32.48 kGE (ASIC) & none \\
+BRISC-V \cite{brisc_v} & RV32I & single-cycle to multi-core & design-space exploration tool & none \\
+\hline
+\textbf{SCRV (this work)} & 40-instruction RV32I subset & single-cycle, CPI = 1 & 755 LUTs, 35 FFs (core); 53.9 MHz post-route with 8 KB memory & retirement signature and coverage bitmap (+244 LUTs) \\
+\hline
+\end{tabular}
+\end{table*}
+
+\subsection{Verification, coverage and self-test}
+None of the cores above reports its own correctness or coverage while running. Work on processor verification and self-test approaches the problem from outside the core. TheHuzz \cite{thehuzz} generates instruction sequences that maximise hardware coverage in simulation and compares the design against a golden reference model; it found 11 bugs in four open-source processors. Lyra \cite{lyra} runs the design under test next to a reference model on an FPGA and collects coverage in hardware, but the coverage logic belongs to the verification framework, not to the deployed core. Software-based self-test generates test programs per core; Kaja et al.\ \cite{kaja_sbst} combine formal methods and fault simulation to produce such programs for RISC-V CPUs with more than 91\% fault coverage on several components. Mulhem et al.\ \cite{mulhem} study signature compaction for in-field testing and point out that it hides the test structure but introduces aliasing. At the heavy end, Trikarenos \cite{trikarenos} runs three Ibex cores in lockstep on ECC-protected memory for fault tolerance, which roughly triples the core logic.
+
+Two further references shaped the SCRV verification setup. The RISC-V Formal Interface (RVFI) of riscv-formal \cite{riscv_formal} defines a commit port through which a core exposes each retired instruction; SCRV uses the same idea for its testbench and monitor. The riscv-tests suite \cite{riscv_tests} established the self-checking test style used here, in which a program writes a pass or fail code to a TOHOST address.
+
+The gap that SCRV addresses is a cheap self-check inside a small core: a signature over the entire retirement stream plus an instruction-coverage counter, both readable by software, for a fraction of the core's area rather than a multiple of it.
+
+% ===========================================================================
+\section{Instruction subset and SoC architecture}
+\label{sec:arch}
+
+\subsection{Selected instruction subset}
+The brief asks for arithmetic, logical and load/store instructions. A core limited to those cannot loop or call a subroutine, so it cannot run a self-checking program. SCRV therefore implements the whole RV32I unprivileged integer set except the CSR instructions (Zicsr) and FENCE.I. Table~\ref{tab:subset} lists the 40 instructions by class.
+
+\begin{table}[!t]
+\caption{Supported instruction subset (40 instructions)}
+\label{tab:subset}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{52pt}|L{118pt}|L{38pt}|}
+\hline
+\textbf{Class} & \textbf{Instructions} & \textbf{Format} \\
+\hline
+Arithmetic & \code{add sub addi lui auipc} & R, I, U \\
+Logical & \code{and or xor andi ori xori} & R, I \\
+Shift & \code{sll srl sra slli srli srai} & R, I \\
+Compare & \code{slt sltu slti sltiu} & R, I \\
+Load & \code{lb lh lw lbu lhu} & I \\
+Store & \code{sb sh sw} & S \\
+Branch & \code{beq bne blt bge bltu bgeu} & B \\
+Jump & \code{jal jalr} & J, I \\
+System & \code{fence} (no-op), \code{ecall}, \code{ebreak} (halt) & I \\
+\hline
+\end{tabular}
+\end{table}
+
+SCRV has no trap mechanism. An illegal or unsupported encoding (for example a multiply or a CSR access), a misaligned load or store, or a branch or jump to a misaligned target stops the core and sets a two-bit \code{halt\_cause} (ILLEGAL or MISALIGN). The faulting instruction does not retire and has no side effects. ECALL and EBREAK retire and then halt with cause ENV. This keeps the control logic small while still making every error case observable and testable.
+
+\subsection{Memory map}
+The core has Harvard-style instruction and data ports. Table~\ref{tab:memmap} gives the memory map. The monitor registers sit inside the core, and the TOHOST register used by test programs to report a verdict sits in the SoC wrapper.
+
+\begin{table}[!t]
+\caption{SCRV memory map}
+\label{tab:memmap}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{88pt}|L{122pt}|}
+\hline
+\textbf{Address} & \textbf{Region} \\
+\hline
+\code{0x0000\_0000--0FFF} & IMEM, 4 KB (instruction port) \\
+\code{0x0001\_0000--0FFF} & DMEM, 4 KB, byte-addressable \\
+\code{0xFFFF\_FF00} & MON\_SIG: signature (a \code{sw} re-seeds it) \\
+\code{0xFFFF\_FF04} & MON\_INSTRET: retired-instruction count \\
+\code{0xFFFF\_FF08/0C} & MON\_COV\_LO/HI: coverage bitmap \\
+\code{0xFFFF\_FF10} & MON\_COV\_CNT: \{40, popcount\} \\
+\code{0xFFFF\_FF14} & MON\_ID: \code{0x53435256} (``SCRV'') \\
+\code{0xFFFF\_FFF0} & TOHOST: 1 = pass, $(n\ll1)|1$ = fail in sub-test $n$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Datapath}
+Fig.~\ref{fig:block} shows the datapath. In one clock cycle the program counter (PC) addresses the instruction memory, the decoder splits the instruction and generates the immediate, the register file supplies two operands, the arithmetic logic unit (ALU) computes a result or an address, the data memory is read or written, and the write-back multiplexer returns the ALU result, the aligned load data or PC+4 to the destination register. The next-PC logic chooses between PC+4, PC+immediate (JAL and taken branches) and the ALU result with bit 0 cleared (JALR). Both memories use asynchronous read, which is what allows a single-cycle organisation.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figs/block_diagram.png}
+\caption{SCRV datapath. Shaded blocks are the SoC memories; all other blocks are inside \code{scrv\_core}. The self-check monitor reads the commit port and is read back by ordinary loads.}
+\label{fig:block}
+\end{figure}
+
+\subsection{Control}
+Control is purely combinational and comes from the decoder (\code{scrv\_decoder.sv}). It fully checks the opcode, funct3 and funct7 fields of every supported encoding and the fixed fields of ECALL and EBREAK, and flags anything else as illegal. Table~\ref{tab:control} lists the main control signals per instruction class. The decoder also produces a 6-bit instruction identifier, used by the coverage monitor.
+
+\begin{table}[!t]
+\caption{Main control signals per instruction class}
+\label{tab:control}
+\centering
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{|L{40pt}|L{26pt}|L{22pt}|L{30pt}|L{14pt}|L{26pt}|L{42pt}|}
+\hline
+\textbf{Class} & \textbf{ALU A} & \textbf{ALU B} & \textbf{ALU op} & \textbf{RF we} & \textbf{WB src} & \textbf{Next PC} \\
+\hline
+R-type & rs1 & rs2 & funct & 1 & ALU & PC+4 \\
+I-type ALU & rs1 & imm & funct & 1 & ALU & PC+4 \\
+LUI & 0 & imm & ADD & 1 & ALU & PC+4 \\
+AUIPC & PC & imm & ADD & 1 & ALU & PC+4 \\
+Load & rs1 & imm & ADD & 1 & load & PC+4 \\
+Store & rs1 & imm & ADD & 0 & -- & PC+4 \\
+Branch & rs1 & rs2 & SUB & 0 & -- & PC+imm if taken \\
+JAL & -- & -- & -- & 1 & PC+4 & PC+imm \\
+JALR & rs1 & imm & ADD & 1 & PC+4 & ALU $\wedge$ $\sim$1 \\
+FENCE & -- & -- & -- & 0 & -- & PC+4 \\
+ECALL/ EBREAK & -- & -- & -- & 0 & -- & halt \\
+\hline
+\end{tabular}
+\end{table}
+
+% ===========================================================================
+\section{Core datapath units and the self-check monitor}
+\label{sec:units}
+
+\subsection{Arithmetic logic unit}
+The ALU (\code{scrv\_alu.sv}) implements ten operations: ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR and AND. It was written with area in mind. A single 33-bit adder serves ADD, SUB, SLT and SLTU, and its outputs also give the branch flags: for $a + \overline{b} + 1$ the carry-out is 1 exactly when $a \geq b$ unsigned, so $\mathit{ltu} = \overline{c_{32}}$, and the signed flag is $\mathit{lt} = a_{31}$ when the operand signs differ and the sum's sign bit otherwise. A single arithmetic right shifter serves SRL and SRA, and SLL reuses it by reversing the bit order of the operand before the shift and reversing the result afterwards. An equality comparator supplies BEQ and BNE. After synthesis the ALU occupies 269 LUTs (Table~\ref{tab:area}).
+
+\subsection{Register file}
+The register file (\code{scrv\_regfile.sv}) has 32 registers of 32 bits, two asynchronous read ports and one synchronous write port. Register x0 is hard-wired to zero: writes to it are ignored and reads of it are forced to zero. This structure maps onto Xilinx distributed RAM (RAM32M primitives) and uses 48 LUTs as memory plus 65 LUTs of logic.
+
+\subsection{Decoder, immediate generator and control}
+Besides the control signals of Table~\ref{tab:control}, the decoder builds the I, S, B, U and J immediates with sign extension and selects the one the instruction needs. It occupies 101 LUTs.
+
+\subsection{Load/store unit and next-PC logic}
+The load/store logic in \code{scrv\_core.sv} produces byte strobes and replicated write data for SB, SH and SW, and selects, aligns and sign- or zero-extends the read data for LB, LH, LW, LBU and LHU. It also checks alignment (halfword accesses on even addresses, word accesses on multiples of four) and decodes the monitor address range so that loads and stores to \code{0xFFFF\_FF00} reach the monitor instead of the data memory. A separate adder computes PC+immediate for JAL and branches.
+
+\subsection{Commit port}
+Every retired instruction is exposed on a commit port in the spirit of RVFI \cite{riscv_formal}: a valid bit, the PC, the encoding, the instruction identifier, the destination register and value, the memory address, strobes and data, and the next PC. The system testbench and the monitor both consume this port, so the testbench sees exactly the architectural effect of each instruction.
+
+\subsection{Self-check monitor}
+The monitor (\code{scrv\_monitor.sv}) is the addition beyond the brief. It has two parts.
+
+The retirement signature unit is a 32-bit multiple-input signature register (MISR) built on the maximal-length polynomial $x^{32}+x^{22}+x^{2}+x+1$. On every retired instruction it folds in a 32-bit digest
+\begin{equation}
+d = I \oplus \mathrm{rotl}_{16}(PC) \oplus (w\,?\,v : 0) \oplus (s\,?\,A \oplus \mathrm{rotl}_{8}(D) : 0)
+\label{eq:digest}
+\end{equation}
+where $I$ is the encoding, $w$ and $v$ indicate and carry a register write, and $s$, $A$ and $D$ indicate a store and carry its address and data. The signature update is
+\begin{equation}
+S' = \{S_{30:0},\; S_{31}\oplus S_{21}\oplus S_{1}\oplus S_{0}\} \oplus d .
+\label{eq:misr}
+\end{equation}
+After a program finishes, one 32-bit word depends on every PC, encoding, result and store, so comparing it with the value predicted by a golden model checks the whole execution at once. Two different executions give the same signature with a probability of about $2^{-32}$. A store to MON\_SIG re-seeds the register, so a program can sign one section of code.
+
+The instruction coverage monitor keeps a 40-bit bitmap with one bit per supported instruction, a 32-bit retired-instruction counter and a combinational population count of the bitmap. The coverage metric asked for in the brief is therefore measured by the hardware itself, and test program \code{t09\_monitor} reads it back to check its own coverage.
+
+All monitor registers are memory-mapped (Table~\ref{tab:memmap}), and the parameter \code{MON\_EN} removes the whole block. Building the core with \code{MON\_EN=0} and \code{MON\_EN=1} gives its exact area and timing cost (Section~\ref{sec:results}).
+
+% ===========================================================================
+\section{Integration of memories and register file}
+\label{sec:integ}
+The top level \code{scrv\_soc.sv} instantiates the core with a 4 KB instruction memory (1024 words) and a 4 KB data memory, both inferred as distributed RAM with asynchronous read and synchronous write. The data memory is byte-addressable through the four write strobes. The instruction memory also has a separate write port (\code{imem\_we}, \code{imem\_waddr}, \code{imem\_wdata}) so that a program can be loaded at run time, for example by a host processor in a larger SoC. The SoC decodes stores to TOHOST at \code{0xFFFF\_FFF0} and raises \code{tohost\_valid} with the written value, which is how a test program reports its verdict without any I/O peripheral. The register file sits inside the core between the decoder and the ALU, as shown in Fig.~\ref{fig:block}.
+
+In simulation the testbench loads each program into the memories with \code{\$readmemh} from the hex images produced by the assembler (Section~\ref{sec:verif}), releases reset, and runs until TOHOST is written, the core halts, or a cycle limit expires. Fig.~\ref{fig:wave_store} shows the integrated data path at work: four byte stores move the write strobe across one word, and the following load reads back \code{0x44332211}.
+
+% ===========================================================================
+\section{Verification and test programs}
+\label{sec:verif}
+Fig.~\ref{fig:flow} shows the design and verification flow. Checking happens at three independent levels, so that an error in one reference model is unlikely to hide the same error in the RTL.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.92\columnwidth]{figs/flow.png}
+\caption{Design and verification flow. Every program runs on both the RTL and the golden instruction-set simulator; any difference sends the work back to the RTL or the test.}
+\label{fig:flow}
+\end{figure}
+
+\subsection{Unit testbenches}
+Three self-checking SystemVerilog testbenches test the core datapath units in isolation, each against a reference model written with plain SystemVerilog operators:
+\begin{itemize}
+\item \code{tb\_alu} crosses 16 corner-case operands (0, 1, $-1$, the most positive and most negative values, alternating patterns and others) for all ten operations, sweeps all 32 shift amounts and checks the branch flags: 3080 checks.
+\item \code{tb\_regfile} checks that x0 stays zero, writes and reads all 31 other registers on both ports, and checks write enable and read-during-write timing: 191 checks.
+\item \code{tb\_decoder} decodes all 40 instructions with boundary immediates, compares them against encodings produced by the GNU assembler, and confirms that 24 illegal or unsupported encodings are rejected: 207 checks.
+\end{itemize}
+
+\subsection{Directed test programs per instruction class}
+System-level tests are RISC-V assembly programs written in the riscv-tests style \cite{riscv_tests}. A macro file (\code{sw/common.inc}) provides test macros, for example \code{TEST\_RR\_OP} and \code{TEST\_IMM\_OP}. Each macro loads operands, executes the instruction, compares the result with a value written into the test by hand, and on a mismatch jumps to a fail handler that writes the failing sub-test number to TOHOST. Table~\ref{tab:tests} lists the programs. There is one directed program per instruction class (t01 to t08), a program for the monitor (t09), seven programs for halt and error behaviour (e01 to e07), and four application programs that combine many instructions: a Fibonacci table, a bubble sort of 16 signed words, software shift-and-add multiply and restoring division, and a bitwise CRC-32 of the string ``123456789'', checked against the standard value \code{0xCBF43926}. Ten constrained-random programs, produced by \code{tools/gen\_random.py}, add random register dependencies, corner operands, forward branches and jumps, and randomly initialised data memory.
+
+\begin{table}[!t]
+\caption{Test programs (all written in RISC-V assembly)}
+\label{tab:tests}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{62pt}|L{110pt}|L{34pt}|}
+\hline
+\textbf{Program} & \textbf{What it checks} & \textbf{Retired} \\
+\hline
+t01\_lui\_auipc & U-type instructions & 55 \\
+t02\_alu\_reg & all 10 R-type operations & 581 \\
+t03\_alu\_imm & all 9 OP-IMM operations & 410 \\
+t04\_branch & 6 branches, signed/unsigned limits & 278 \\
+t05\_jal\_jalr & link values, JALR bit 0 clearing & 98 \\
+t06\_load & 5 loads, every byte lane, extension & 238 \\
+t07\_store & 3 stores, strobes, partial writes & 151 \\
+t08\_misc & x0, FENCE, all GPRs, RAW chains & 156 \\
+t09\_monitor & monitor registers from software & 109 \\
+e01--e07 & illegal, CSR, misaligned, ECALL, EBREAK & 1--4 each \\
+a01\_fibonacci & loop, array in DMEM & 311 \\
+a02\_bubble\_sort & nested loops, signed compares & 1140 \\
+a03\_soft\_muldiv & shifts, add/sub loops & 1058 \\
+a04\_crc32 & byte loads, XOR/shift loop & 999 \\
+r001--r010 & constrained random & 394--418 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Loading programs into memory}
+No RISC-V compiler is needed. A self-contained two-pass assembler written for the project (\code{tools/rvasm.py}) supports the 40 instructions, the usual pseudo-instructions (\code{li}, \code{la}, \code{call}, \code{ret}, \code{bnez} and others), labels, \code{.data}/\code{.text} sections and \code{.include}. For each program it writes an instruction-memory image, a data-memory image and a listing. The testbench reads the two images into IMEM and DMEM with \code{\$readmemh}, as described in Section~\ref{sec:integ}.
+
+\subsection{Golden-model comparison}
+An instruction-set simulator (\code{tools/rviss.py}) was written from the RISC-V specification \cite{riscv_isa}, independently of the RTL. It models the same subset, memory map, halt rules and monitor, including the signature of (\ref{eq:digest}) and (\ref{eq:misr}). For each program the regression script (\code{tools/run\_regression.py}) runs the simulator and the RTL in Vivado xsim, then compares the two commit traces field by field for every retired instruction. It also compares the final 32 registers, the data memory, the verdict, the halt cause, the hardware signature, the retired-instruction count and the coverage bitmap. A program passes only if all of these match and the outcome is the expected one (TOHOST = 1, or the expected halt cause for e01 to e07).
+
+During development this setup caught one error in a test (sub-test 56 of \code{t04\_branch} contained a branch that could never be taken) and one testbench sampling error (the first retired instruction was not logged). Both were fixed. No errors were found in the core RTL.
+
+\subsection{Fault-injection study}
+To evaluate the monitor, the core has optional fault hooks compiled in with \code{`define SCRV\_FI}. They force a stuck-at-0 or stuck-at-1 fault on any bit of the ALU result, either register read port or the load data, giving $4 \times 32 \times 2 = 256$ faults per program. Each of the four application programs was run once without faults and once per fault, 1024 faulty runs in total. As ground truth the testbench computes a 64-bit FNV-1a hash of the full commit trace, which belongs to a different hash family from the MISR; a fault is architecturally visible if this hash differs from the fault-free run.
+
+% ===========================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Simulation pass rate and instruction coverage}
+Table~\ref{tab:verif} summarises the regression, re-run on 10 December 2026 with Vivado 2025.2. All 3478 unit checks and all 30 programs pass. In total 9656 retired instructions were compared against the golden simulator without a mismatch, and the hardware signature equalled the simulator's prediction in all 30 programs. The coverage bitmap reports all 40 instructions executed. The directed programs alone already reach 40 of 40; each random program reaches 38, since the generator does not emit ECALL and EBREAK. The least exercised instruction across the regression is \code{auipc} with 67 executions and the most exercised is \code{bne} with 836.
+
+\begin{table}[!t]
+\caption{Verification results}
+\label{tab:verif}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{138pt}|L{72pt}|}
+\hline
+\textbf{Metric} & \textbf{Result} \\
+\hline
+Unit-testbench checks passed & 3478 / 3478 (100\%) \\
+Program-level tests passed & 30 / 30 (100\%) \\
+\quad directed / error / application / random & 9 / 7 / 4 / 10 \\
+RTL vs.\ simulator trace matches & 30 / 30 \\
+Hardware signature = predicted & 30 / 30 \\
+Retired instructions compared & 9656 \\
+Instruction coverage (hardware bitmap) & 40 / 40 (100\%) \\
+Coverage, directed programs only & 40 / 40 (100\%) \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Demonstration of program execution}
+The simulation waveforms in Figs.~\ref{fig:wave_reset} to \ref{fig:wave_halt} were drawn from VCD files dumped by xsim (\code{tools/plot\_waves.py}). Fig.~\ref{fig:wave_reset} shows reset released at 30~ns, after which one instruction retires per 10~ns clock. Fig.~\ref{fig:wave_store} shows byte stores and a word load in \code{t07\_store}. Fig.~\ref{fig:wave_mon} shows the signature changing at every retirement, a \code{sw} re-seeding it with \code{0x1234abcd} and a \code{lw} reading it back. Fig.~\ref{fig:wave_halt} shows the illegal-instruction case: the multiply encoding \code{0x02b50633} at PC \code{0x0c} does not retire, no register is written, and the core halts with cause ILLEGAL. The CRC-32 program, run as the demonstration program in the Vivado GUI project, computes \code{0xCBF43926} in 999 instructions.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/fig1_reset_fetch.png}
+\caption{Reset and instruction fetch: one instruction retires per clock after reset is released at 30 ns.}
+\label{fig:wave_reset}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/fig2_store_load.png}
+\caption{Program \code{t07\_store}: four \code{sb} instructions move the byte strobe from 0001 to 1000; the following \code{lw} returns \code{0x44332211}.}
+\label{fig:wave_store}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/fig3_monitor.png}
+\caption{Program \code{t09\_monitor}: the signature changes at every retirement; a \code{sw} to \code{0xFFFFFF00} re-seeds it and a \code{lw} reads it back.}
+\label{fig:wave_mon}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/fig4_illegal_halt.png}
+\caption{Program \code{e01\_illegal}: the unsupported \code{mul} encoding is not retired and the core halts with cause ILLEGAL.}
+\label{fig:wave_halt}
+\end{figure*}
+
+\subsection{Synthesis area}
+Area was measured with out-of-context synthesis of \code{scrv\_core} for the Artix-7 part \code{xc7a35tcpg236-1} with a 10 ns clock constraint. Table~\ref{tab:area} gives the totals with and without the monitor and the per-block breakdown with the hierarchy preserved. Without the monitor the core needs 755 LUTs, of which 48 are the register file's distributed RAM, and 35 flip-flops; it uses no DSP blocks and no block RAM. The monitor adds 244 LUTs (32\%) and 104 flip-flops: 32 for the signature, 40 for the bitmap and 32 for the counter. For comparison, triple-core lockstep \cite{trikarenos} costs more than twice the area of the core it protects.
+
+\begin{table}[!t]
+\caption{Core area, Artix-7 xc7a35t, Vivado 2025.2}
+\label{tab:area}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{84pt}|L{24pt}|L{26pt}|L{22pt}|L{34pt}|}
+\hline
+\textbf{Configuration / block} & \textbf{LUTs} & \textbf{LUT RAM} & \textbf{FFs} & \textbf{CARRY4} \\
+\hline
+Core, MON\_EN=0 & 755 & 48 & 35 & 28 \\
+Core, MON\_EN=1 & 999 & 48 & 139 & 36 \\
+Monitor overhead & +244 & 0 & +104 & +8 \\
+\hline
+\multicolumn{5}{|l|}{\textit{Per block, MON\_EN=1, hierarchy preserved}} \\
+\hline
+Decoder + immediates & 101 & 0 & 0 & -- \\
+Register file & 113 & 48 & 0 & -- \\
+ALU & 269 & 0 & 0 & -- \\
+Monitor (signature + coverage) & 197 & 0 & 104 & -- \\
+Core total (unflattened) & 1036 & 48 & 139 & -- \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Timing}
+For timing, the full SoC (core plus 4 KB IMEM and 4 KB DMEM in distributed RAM) was synthesised, placed and routed. Table~\ref{tab:timing} shows the results. Fmax is computed as $1000/(T_{clk} - \mathrm{WNS})$ with $T_{clk} = 10$~ns. The SoC reaches 53.9 MHz without the monitor and 51.3 MHz with it, a loss of 2.6 MHz (4.8\%) caused by the extra read-back multiplexer on the load path. The critical path is the single-cycle loop itself: PC register, instruction memory read, decode, register-file read, ALU, data-memory read, load alignment and register-file write, through 18 logic levels without the monitor. About 81\% of its delay is routing. The vectorless power estimate from Vivado is in the report files in the data archive.
+
+\begin{table}[!t]
+\caption{SoC timing after place and route (10 ns constraint)}
+\label{tab:timing}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{50pt}|L{24pt}|L{18pt}|L{34pt}|L{34pt}|L{26pt}|}
+\hline
+\textbf{SoC config.} & \textbf{LUTs} & \textbf{FFs} & \textbf{Fmax synth (MHz)} & \textbf{Fmax route (MHz)} & \textbf{Logic levels} \\
+\hline
+MON\_EN=0 & 2235 & 152 & 53.5 & 53.9 & 18 \\
+MON\_EN=1 & 2597 & 273 & 50.5 & 51.3 & 21 \\
+\hline
+\end{tabular}
+\end{table}
+
+Because the core has CPI = 1, 53.9 MHz corresponds to 53.9 million instructions per second. The multi-cycle and pipelined cores in Table~\ref{tab:cores} reach higher clock rates, but PicoRV32, for instance, needs about four cycles per instruction.
+
+\subsection{Fault detection}
+Table~\ref{tab:fi} gives the outcome of the fault-injection campaign. Of 1024 faults, 896 changed the architectural execution and 128 were masked (for example, faults on the load-data bus in the multiply/divide program, which performs no loads). The programs' own self-checks detected 885 of the visible faults (98.8\%). The on-chip signature detected all 896. In 11 runs the program finished with a PASS verdict even though its execution had been corrupted; only the signature caught these silent data corruptions. No masked fault changed the signature, so the signature raised no false alarms.
+
+\begin{table}[!t]
+\caption{Fault-injection results (4 programs $\times$ 256 stuck-at faults)}
+\label{tab:fi}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{150pt}|L{56pt}|}
+\hline
+\textbf{Outcome} & \textbf{Count} \\
+\hline
+Injected faults & 1024 \\
+Architecturally visible (ground truth) & 896 \\
+Detected by software self-checks & 885 (98.8\%) \\
+Detected by on-chip signature & 896 (100\%) \\
+Silent corruptions caught only by signature & 11 \\
+Masked, correctly not flagged & 128 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Limitations}
+The single-cycle organisation places two asynchronous memory reads and the ALU in one clock, so Fmax is set by the memory and routing path; a two- or three-stage pipeline would be the next step, and the commit port and monitor would work unchanged with it. Moving the memories to block RAM requires synchronous reads and therefore the same pipeline. The 32-bit MISR aliases with a probability of about $2^{-32}$; a 64-bit register would lower this for 32 more flip-flops. Finally, the design was synthesised and implemented for an FPGA part but not run on a board, so all results come from simulation and Vivado reports.
+
+% ===========================================================================
+\section{Tools used}
+\label{sec:tools}
+Table~\ref{tab:tools} lists the software used. No FPGA board, sensor or instrument was used: the Artix-7 \code{xc7a35tcpg236-1} is the synthesis and implementation target only.
+
+\begin{table}[!t]
+\caption{Tools used}
+\label{tab:tools}
+\centering
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|L{78pt}|L{40pt}|L{88pt}|}
+\hline
+\textbf{Tool} & \textbf{Version} & \textbf{Used for} \\
+\hline
+AMD Vivado (xvlog, xelab, xsim) & 2025.2 & compilation and simulation of RTL and testbenches \\
+AMD Vivado synthesis and implementation & 2025.2 & area, timing and power reports for xc7a35tcpg236-1 \\
+SystemVerilog (IEEE 1800) & -- & RTL and testbenches \\
+Python & 3.10.11 & assembler, golden simulator, random test generator, regression runner \\
+matplotlib (Python) & 3.10.8 & waveform figures from VCD \\
+MiKTeX pdfLaTeX & 25.12 & this paper (IEEE Access template) \\
+Windows 11 Home & 10.0.26200 & host operating system \\
+\hline
+\multicolumn{3}{|l|}{\textit{Hardware: none (simulation and synthesis only)}} \\
+\hline
+\end{tabular}
+\end{table}
+
+% ===========================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+SCRV implements 40 RV32I instructions in a single-cycle SystemVerilog core integrated with 4 KB instruction and data memories. Unit testbenches, directed and random assembly programs, and an independent golden simulator together give a 100\% pass rate over 3478 unit checks and 30 programs, and the core's own coverage bitmap confirms that all 40 instructions were exercised. On Artix-7 the core needs 755 LUTs and 35 flip-flops, and the routed SoC runs at 53.9 MHz. The self-check monitor adds 244 LUTs and 104 flip-flops and lowers Fmax to 51.3 MHz; in exchange, one 32-bit word read at the end of a program detected every architecturally visible fault in a 1024-fault campaign, including 11 silent corruptions that the programs' own checks missed. A pipelined version with block-RAM memories, and running the design on an FPGA board with the signature read over a serial port, are the planned next steps.
+
+\ifanon
+\else
+% ===========================================================================
+\begin{thebibliography}{00}
+
+\bibitem{riscv_isa} RISC-V International, \emph{The RISC-V Instruction Set Manual, Volume I: Unprivileged Architecture}. [Online]. Available: \url{https://riscv.org/specifications/}
+
+\bibitem{patterson} D. A. Patterson and J. L. Hennessy, \emph{Computer Organization and Design RISC-V Edition: The Hardware Software Interface}. Cambridge, MA, USA: Morgan Kaufmann, 2017, ch. 4.
+
+\bibitem{picorv32} YosysHQ, ``PicoRV32: A size-optimized RISC-V CPU.'' GitHub repository. [Online]. Available: \url{https://github.com/YosysHQ/picorv32}
+
+\bibitem{serv} O. Kindgren, ``SERV: The SErial RISC-V CPU.'' GitHub repository. [Online]. Available: \url{https://github.com/olofk/serv}
+
+\bibitem{darkriscv} ``DarkRISCV: An open-source RISC-V CPU core.'' GitHub repository. [Online]. Available: \url{https://github.com/darklife/darkriscv}
+
+\bibitem{vexriscv} SpinalHDL, ``VexRiscv: A FPGA friendly 32 bit RISC-V CPU implementation.'' GitHub repository. [Online]. Available: \url{https://github.com/SpinalHDL/VexRiscv}
+
+\bibitem{ibex} lowRISC, ``Ibex RISC-V core.'' GitHub repository. [Online]. Available: \url{https://github.com/lowRISC/ibex}
+
+\bibitem{brisc_v} S. Bandara, A. Ehret, D. Kava, and M. A. Kinsy, ``BRISC-V: An open-source architecture design space exploration toolbox,'' in \emph{Proc. ACM/SIGDA Int. Symp. Field-Programmable Gate Arrays (FPGA)}, 2019, doi: 10.1145/3289602.3293991.
+
+\bibitem{thehuzz} R. Kande, A. Crump, G. Persyn, P. Jauernig, A.-R. Sadeghi, A. Tyagi, and J. Rajendran, ``TheHuzz: Instruction fuzzing of processors using golden-reference models for finding software-exploitable vulnerabilities,'' in \emph{Proc. 31st USENIX Security Symp.}, 2022. arXiv:2201.09941.
+
+\bibitem{lyra} J. Huo, Y. Gao, X. Liu, S. Wang, Y. Bao, X. Gao, and K. Shi, ``Lyra: A hardware-accelerated RISC-V verification framework with generative model-based processor fuzzing,'' arXiv:2512.13686, 2025.
+
+\bibitem{kaja_sbst} E. Kaja \emph{et al.}, ``An automated and effective approach for SBST generation targeting RISC-V CPUs,'' in \emph{Proc. 37th IEEE Int. Symp. Defect and Fault Tolerance in VLSI and Nanotechnology Systems (DFT)}, 2024, doi: 10.1109/DFT63277.2024.10753552.
+
+\bibitem{mulhem} S. Mulhem, C. Ewert, A. Neskovic, A. S. Poudel, C. H\"{u}bner, M. Berekovic, and R. Buchty, ``Secure software/hardware hybrid in-field testing for system-on-chip,'' arXiv:2410.05109, 2024.
+
+\bibitem{trikarenos} M. Rogenmoser and L. Benini, ``Trikarenos: A fault-tolerant RISC-V-based microcontroller for CubeSats in 28nm,'' in \emph{Proc. IEEE Int. Conf. Electronics, Circuits and Systems (ICECS)}, 2023, doi: 10.1109/ICECS58634.2023.10382727.
+
+\bibitem{riscv_formal} YosysHQ, ``riscv-formal: RISC-V formal verification framework'' (RISC-V Formal Interface specification). GitHub repository. [Online]. Available: \url{https://github.com/YosysHQ/riscv-formal}
+
+\bibitem{riscv_tests} RISC-V Software Source, ``riscv-tests: Unit tests for RISC-V processors.'' GitHub repository. [Online]. Available: \url{https://github.com/riscv-software-src/riscv-tests}
+
+\end{thebibliography}
+
+% ===========================================================================
+\begin{IEEEbiographynophoto}{Nikhil A E} (USN 1RV23EC089) is an undergraduate student in the Department of Electronics and Communication Engineering at RV College of Engineering, Bengaluru, India. As leader of the P14 team, Nikhil A E was responsible for the SCRV microarchitecture, the integration of the core with its memories, the self-check monitor and the Vivado synthesis and timing flow.
+\end{IEEEbiographynophoto}\vspace{0pt plus 1filll}
+
+\begin{IEEEbiographynophoto}{Poornachandra B R} (USN 1RV23EC095) is an undergraduate student in the Department of Electronics and Communication Engineering at RV College of Engineering, Bengaluru, India. In the P14 project, Poornachandra B R designed the ALU, register file and decoder, wrote their unit testbenches, and ran the fault-injection study.
+\end{IEEEbiographynophoto}\vspace{0pt plus 1filll}
+
+\begin{IEEEbiographynophoto}{Manaswi} (USN 1RV23EC075) is an undergraduate student in the Department of Electronics and Communication Engineering at RV College of Engineering, Bengaluru, India. In the P14 project, Manaswi wrote the RISC-V assembly test programs, the assembler, golden simulator and regression scripts, and prepared the waveform figures and the presentation.
+\end{IEEEbiographynophoto}\vspace{0pt plus 1filll}
+\fi
+
+\EOD
+
+\end{document}

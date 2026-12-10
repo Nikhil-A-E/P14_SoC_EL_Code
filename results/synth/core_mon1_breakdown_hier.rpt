@@ -1,0 +1,33 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2025.2 (win64) Build 6299465 Fri Nov 14 19:35:11 GMT 2025
+| Date         : Thu Dec 10 10:21:43 2026
+| Host         : MYPC running 64-bit major release  (build 9200)
+| Command      : report_utilization -hierarchical -file C:/Users/nikhi/Documents/SOC/results/synth/core_mon1_breakdown_hier.rpt
+| Design       : scrv_core
+| Device       : xc7a35tcpg236-1
+| Speed File   : -1
+| Design State : Synthesized
+---------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++---------------+--------------+------------+------------+---------+------+-----+--------+--------+------------+
+|    Instance   |    Module    | Total LUTs | Logic LUTs | LUTRAMs | SRLs | FFs | RAMB36 | RAMB18 | DSP Blocks |
++---------------+--------------+------------+------------+---------+------+-----+--------+--------+------------+
+| scrv_core     |        (top) |       1036 |        988 |      48 |    0 | 139 |      0 |      0 |          0 |
+|   (scrv_core) |        (top) |        356 |        356 |       0 |    0 |  35 |      0 |      0 |          0 |
+|   g_mon.u_mon | scrv_monitor |        197 |        197 |       0 |    0 | 104 |      0 |      0 |          0 |
+|   u_alu       |     scrv_alu |        269 |        269 |       0 |    0 |   0 |      0 |      0 |          0 |
+|   u_dec       | scrv_decoder |        101 |        101 |       0 |    0 |   0 |      0 |      0 |          0 |
+|   u_rf        | scrv_regfile |        113 |         65 |      48 |    0 |   0 |      0 |      0 |          0 |
++---------------+--------------+------------+------------+---------+------+-----+--------+--------+------------+
+
+

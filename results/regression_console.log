@@ -1,0 +1,23 @@
+[1/5] assembling 30 programs
+[2/5] running golden ISS
+[3/5] Vivado xvlog/xelab: compiling RTL + testbenches
+      tb_alu      checks= 3080 pass= 3080 fail=0
+      tb_regfile  checks=  191 pass=  191 fail=0
+      tb_decoder  checks=  207 pass=  207 fail=0
+[4/5] Vivado xsim: tb_soc running 30 programs
+[5/5] comparing RTL against the golden ISS
+[FI] compiling with -d SCRV_FI
+[FI] a01_fibonacci: 1 golden + 256 stuck-at runs
+[FI] a02_bubble_sort: 1 golden + 256 stuck-at runs
+[FI] a03_soft_muldiv: 1 golden + 256 stuck-at runs
+[FI] a04_crc32: 1 golden + 256 stuck-at runs
+[FI] visible=896/1024  SW-detected=885  HW-signature-detected=896  signature-only=11  missed-visible=0
+
+========================================================================
+  program tests : 30/30 PASS
+  unit checks   : 3478/3478 PASS
+  ISA coverage  : 40/40 instructions (hardware ICM)
+  instructions  : 9656 retired, all compared against the ISS
+  report        : C:\Users\nikhi\Documents\SOC\results\regression.md
+  elapsed       : 157.2 s
+========================================================================

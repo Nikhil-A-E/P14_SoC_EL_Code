@@ -1,0 +1,86 @@
+# t03_alu_imm - all 9 OP-IMM instructions (incl. immediate shifts)
+.include "../common.inc"
+.text
+_start:
+    # ---------------- ADDI ----------------
+    TEST_IMM_OP  2, addi, 0x00000000, 0x00000000, 0
+    TEST_IMM_OP  3, addi, 0x00000002, 0x00000001, 1
+    TEST_IMM_OP  4, addi, 0x0000000A, 0x00000003, 7
+    TEST_IMM_OP  5, addi, 0xFFFFF800, 0x00000000, -2048
+    TEST_IMM_OP  6, addi, 0x80000000, 0x80000000, 0
+    TEST_IMM_OP  7, addi, 0x7FFFF800, 0x80000000, -2048
+    TEST_IMM_OP  8, addi, 0x000007FF, 0x00000000, 2047
+    TEST_IMM_OP  9, addi, 0x7FFFFFFF, 0x7FFFFFFF, 0
+    TEST_IMM_OP 10, addi, 0x800007FE, 0x7FFFFFFF, 2047
+    TEST_IMM_OP 11, addi, 0x800007FF, 0x80000000, 2047
+    TEST_IMM_OP 12, addi, 0x7FFFF7FF, 0x7FFFFFFF, -2048
+    TEST_IMM_OP 13, addi, 0xFFFFFFFF, 0x00000000, -1
+    TEST_IMM_OP 14, addi, 0x00000000, 0xFFFFFFFF, 1
+    TEST_IMM_OP 15, addi, 0xFFFFFFFE, 0xFFFFFFFF, -1
+    # ---------------- SLTI ----------------
+    TEST_IMM_OP 16, slti, 0, 0x00000000, 0
+    TEST_IMM_OP 17, slti, 0, 0x00000001, 1
+    TEST_IMM_OP 18, slti, 1, 0x00000003, 7
+    TEST_IMM_OP 19, slti, 0, 0x00000007, 3
+    TEST_IMM_OP 20, slti, 0, 0x00000000, -2048
+    TEST_IMM_OP 21, slti, 1, 0x80000000, 0
+    TEST_IMM_OP 22, slti, 1, 0x80000000, 2047
+    TEST_IMM_OP 23, slti, 0, 0x7FFFFFFF, -2048
+    TEST_IMM_OP 24, slti, 1, 0xFFFFFFFF, 0
+    TEST_IMM_OP 25, slti, 0, 0x00000000, -1
+    TEST_IMM_OP 26, slti, 0, 0xFFFFFFFF, -1
+    # ---------------- SLTIU (immediate is sign-extended, compare unsigned) ----
+    TEST_IMM_OP 27, sltiu, 0, 0x00000000, 0
+    TEST_IMM_OP 28, sltiu, 1, 0x00000003, 7
+    TEST_IMM_OP 29, sltiu, 0, 0x00000007, 3
+    TEST_IMM_OP 30, sltiu, 1, 0x00000000, -2048
+    TEST_IMM_OP 31, sltiu, 0, 0x80000000, 0
+    TEST_IMM_OP 32, sltiu, 1, 0x80000000, -2048
+    TEST_IMM_OP 33, sltiu, 1, 0x00000000, -1
+    TEST_IMM_OP 34, sltiu, 0, 0xFFFFFFFF, -1
+    TEST_IMM_OP 35, sltiu, 1, 0x00000000, 1      # seqz
+    # ---------------- XORI / ORI / ANDI ----------------
+    TEST_IMM_OP 36, xori, 0xFF00F00F, 0x00FF0F00, -241    # imm = 0xF0F
+    TEST_IMM_OP 37, xori, 0x0FF00F00, 0x0FF00FF0, 0x0F0
+    TEST_IMM_OP 38, xori, 0x00FF0FF0, 0x00FF08FF, 0x70F
+    TEST_IMM_OP 39, xori, 0xF00FF0FF, 0xF00FF00F, 0x0F0
+    TEST_IMM_OP 40, xori, 0xEDCBA987, 0x12345678, -1      # not
+    TEST_IMM_OP 41, ori,  0xFFFFFF0F, 0xFF00FF00, -241
+    TEST_IMM_OP 42, ori,  0x0FF00FF0, 0x0FF00FF0, 0x0F0
+    TEST_IMM_OP 43, ori,  0x00FF07FF, 0x00FF00FF, 0x70F
+    TEST_IMM_OP 44, ori,  0xF00FF0FF, 0xF00FF00F, 0x0F0
+    TEST_IMM_OP 45, andi, 0xFF00FF00, 0xFF00FF00, -241
+    TEST_IMM_OP 46, andi, 0x000000F0, 0x0FF00FF0, 0x0F0
+    TEST_IMM_OP 47, andi, 0x0000000F, 0x00FF00FF, 0x70F
+    TEST_IMM_OP 48, andi, 0x00000000, 0xF00FF00F, 0x0F0
+    # ---------------- SLLI / SRLI / SRAI ----------------
+    TEST_IMM_OP 49, slli, 0x00000001, 0x00000001, 0
+    TEST_IMM_OP 50, slli, 0x00000002, 0x00000001, 1
+    TEST_IMM_OP 51, slli, 0x00000080, 0x00000001, 7
+    TEST_IMM_OP 52, slli, 0x00004000, 0x00000001, 14
+    TEST_IMM_OP 53, slli, 0x80000000, 0x00000001, 31
+    TEST_IMM_OP 54, slli, 0x80000000, 0xFFFFFFFF, 31
+    TEST_IMM_OP 55, slli, 0x48484000, 0x21212121, 14
+    TEST_IMM_OP 56, slli, 0x80000000, 0x21212121, 31
+    TEST_IMM_OP 57, srli, 0x80000000, 0x80000000, 0
+    TEST_IMM_OP 58, srli, 0x40000000, 0x80000000, 1
+    TEST_IMM_OP 59, srli, 0x01000000, 0x80000000, 7
+    TEST_IMM_OP 60, srli, 0x00000001, 0x80000000, 31
+    TEST_IMM_OP 61, srli, 0x0003FFFF, 0xFFFFFFFF, 14
+    TEST_IMM_OP 62, srli, 0x00008484, 0x21212121, 14
+    TEST_IMM_OP 63, srai, 0x80000000, 0x80000000, 0
+    TEST_IMM_OP 64, srai, 0xC0000000, 0x80000000, 1
+    TEST_IMM_OP 65, srai, 0xFFFE0000, 0x80000000, 14
+    TEST_IMM_OP 66, srai, 0xFFFFFFFF, 0x80000000, 31
+    TEST_IMM_OP 67, srai, 0x3FFFFFFF, 0x7FFFFFFF, 1
+    TEST_IMM_OP 68, srai, 0xFF030303, 0x81818181, 7
+    TEST_IMM_OP 69, srai, 0xFFFE0606, 0x81818181, 14
+    TEST_IMM_OP 70, srai, 0xFFFFFFFF, 0x81818181, 31
+    # ---------------- aliasing / x0 ----------------
+    TEST_IMM_SRC1_EQ_DEST 71, addi, 24, 13, 11
+    TEST_IMM_SRC1_EQ_DEST 72, srai, 0xFFFFFFF0, 0xFFFFFF00, 4
+    TEST_IMM_ZERODEST     73, addi, 0x11, 0x22
+    TEST_IMM_ZERODEST     74, ori,  0x00, 0x7FF
+
+    j    pass
+    TEST_EPILOGUE
