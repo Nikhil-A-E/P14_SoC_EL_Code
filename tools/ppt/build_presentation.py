@@ -277,7 +277,7 @@ def build(base, out):
             tf = sh.text_frame
             ps = tf.paragraphs
             r0 = ps[0].runs[0]
-            r0.text = "Course: System-on-Chip (SoC) Design, Experiential Learning"
+            r0.text = "Course: System on Chip Design (EC374TFD)"
             for extra in ps[0].runs[1:]:
                 extra._r.getparent().remove(extra._r)
             if len(ps) > 1:
