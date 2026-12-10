@@ -250,6 +250,91 @@ def style_chart(ch, size=16):
     ch.font.color.rgb = TEXT
 
 
+# --------------------------------------------------------------------------- flowchart
+def _flow_node(slide, x, y, w, h, title, sub, fill=CARD1, shape=MSO_SHAPE.ROUNDED_RECTANGLE, tcolor=BLUE,
+               scolor=TEXT, line=BLUE):
+    s = box(slide, x, y, w, h, fill, line, shape=shape, radius=0.12)
+    tf = s.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    for side in ("left", "right", "top", "bottom"):
+        setattr(tf, "margin_" + side, Inches(0.08))
+    p = tf.paragraphs[0]
+    p.alignment = PP_ALIGN.CENTER
+    r = p.add_run()
+    r.text = title
+    r.font.size, r.font.bold, r.font.color.rgb, r.font.name = Pt(22), True, tcolor, "Calibri"
+    if sub:
+        p2 = tf.add_paragraph()
+        p2.alignment = PP_ALIGN.CENTER
+        r2 = p2.add_run()
+        r2.text = sub
+        r2.font.size, r2.font.color.rgb, r2.font.name = Pt(17), scolor, "Calibri"
+    return s
+
+
+def _arrow(slide, a, a_site, b, b_site, elbow=False):
+    from pptx.enum.shapes import MSO_CONNECTOR
+    c = slide.shapes.add_connector(MSO_CONNECTOR.ELBOW if elbow else MSO_CONNECTOR.STRAIGHT, 0, 0, 0, 0)
+    c.begin_connect(a, a_site)
+    c.end_connect(b, b_site)
+    c.line.color.rgb = BLUE
+    c.line.width = Pt(2.25)
+    ln = c.line._get_or_add_ln()
+    tail = etree.SubElement(ln, qn("a:tailEnd"))
+    tail.set("type", "triangle")
+    tail.set("w", "med")
+    tail.set("len", "med")
+    return c
+
+
+def methodology_slide(s):
+    """Design and verification flow as an editable flowchart (rectangle sites: 0 top, 1 left, 2 bottom, 3 right)."""
+    cols, gap, bw, bh = 5, 0.72, 3.2, 1.75
+    xs = [X0 + i * (bw + gap) for i in range(cols)]
+    y1, y2 = 3.45, 7.15
+    row1 = [("1. Specification", "40-instruction RV32I subset, memory map, halt rules"),
+            ("2. RTL design", "SystemVerilog core, SoC and self-check monitor"),
+            ("3. Unit testbenches", "ALU, register file, decoder vs. reference models"),
+            ("4. Assembly test programs", "directed, error, application, random"),
+            ("5. Assemble and load", "rvasm.py to hex, $readmemh into IMEM/DMEM")]
+    n1 = [_flow_node(s, xs[i], y1, bw, bh, t, d, CARD1 if i % 2 == 0 else CARD2) for i, (t, d) in enumerate(row1)]
+    for i in range(cols - 1):
+        _arrow(s, n1[i], 3, n1[i + 1], 1)
+
+    # row 2 runs right to left
+    run = _flow_node(s, xs[4], y2, bw, bh, "6. Run both models", "golden ISS (Python) and RTL in Vivado xsim", CARD2)
+    dia = _flow_node(s, xs[3] - 0.15, y2 - 0.35, bw + 0.3, bh + 0.7, "Trace and state match?", None, WHITE,
+                     shape=MSO_SHAPE.DIAMOND)
+    met = _flow_node(s, xs[2], y2, bw, bh, "7. Pass rate and coverage", "30 / 30 programs, 40 / 40 instructions", CARD1)
+    fi = _flow_node(s, xs[1], y2, bw, bh, "8. Fault injection", "1024 stuck-at faults, signature vs. software", CARD2)
+    syn = _flow_node(s, xs[0], y2, bw, bh, "9. Synthesis and timing", "Vivado, Artix-7: area, Fmax, with/without monitor", CARD1)
+    _arrow(s, n1[4], 2, run, 0)
+    _arrow(s, run, 1, dia, 3)
+    _arrow(s, dia, 1, met, 3)
+    _arrow(s, met, 1, fi, 3)
+    _arrow(s, fi, 1, syn, 3)
+    # "no" loop: diamond top -> up to mid-gap -> left -> up into RTL design bottom
+    dx, dy = xs[3] + bw / 2, y2 - 0.35
+    rx, ry = xs[1] + bw / 2, y1 + bh
+    my = (ry + dy) / 2 + 0.15
+    ff = s.shapes.build_freeform(Inches(dx), Inches(dy), scale=1.0)
+    ff.add_line_segments([(Inches(dx), Inches(my)), (Inches(rx), Inches(my)), (Inches(rx), Inches(ry))],
+                         close=False)
+    loop = ff.convert_to_shape()
+    loop.fill.background()
+    loop.line.color.rgb = WARM_T
+    loop.line.width = Pt(2.25)
+    loop.shadow.inherit = False
+    tail = etree.SubElement(loop.line._get_or_add_ln(), qn("a:tailEnd"))
+    tail.set("type", "triangle")
+    text(s, rx + 0.25, my - 0.55, 6.0, 0.5, [("No: fix the RTL or the test, then re-run", {"italic": True})],
+         size=19, color=WARM_T, bold=True)
+    text(s, xs[2] + bw + 0.02, y2 + bh / 2 - 0.55, 0.75, 0.45, ["Yes"], size=19, color=GREEN_T, bold=True)
+    banner(s, 10.1, "Every program must match the golden model instruction by instruction before the metrics, "
+                    "fault study and synthesis are run.", h=1.0, size=22)
+
+
 # --------------------------------------------------------------------------- slides
 def build(base, out):
     prs = Presentation(base)
@@ -418,25 +503,8 @@ def build(base, out):
         num_circle(s, cx + 0.28, cy + 0.28, i + 1)
         text(s, cx + 1.35, cy + 0.2, cw - 1.6, ch - 0.4, [o], size=26, anchor=MSO_ANCHOR.MIDDLE)
 
-    # ---- 10. experiential learning
-    s = nxt("Experiential Learning Approach")
-    text(s, X0, 3.2, W0, 0.5, [("Learning by doing, following Kolb's experiential learning cycle", {"italic": True})],
-         size=22, color=GREY)
-    steps = [("Concrete experience", "Built the single-cycle core and ran the first directed programs in xsim."),
-             ("Reflective observation", "The golden simulator exposed a branch test that could never be taken and a "
-                                        "testbench that missed the first retired instruction."),
-             ("Abstract conceptualisation", "Reused the RVFI commit-port idea and signature compaction to design the "
-                                            "self-check monitor."),
-             ("Active experimentation", "Injected 1024 stuck-at faults and synthesised with and without the monitor "
-                                        "to measure what it buys.")]
-    sw4 = (W0 - 3 * 0.3) / 4
-    for i, (h, b) in enumerate(steps):
-        cx = X0 + i * (sw4 + 0.3)
-        box(s, cx, 3.9, sw4, 5.9, CARD1, LINE)
-        num_circle(s, cx + 0.28, 4.15, i + 1)
-        text(s, cx + 0.28, 5.15, sw4 - 0.5, 4.5, [(h, {"size": 26, "bold": True, "color": BLUE, "space": 10}),
-                                                  (b, {"size": 23})])
-    banner(s, 10.2, "Each step fed the next: test failures shaped the testbench, and the testbench shaped the monitor.")
+    # ---- 10. methodology flowchart
+    methodology_slide(nxt("Methodology"))
 
     # ---- 11. instruction subset
     s = nxt("Selected Instruction Subset (40 Instructions)")
